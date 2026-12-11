@@ -107,12 +107,10 @@ function pintarHistorial(filas) {
         historial.innerHTML = '<p class="mensaje">No hay ingresos manuales recientes.</p>';
         return;
     }
-    historial.innerHTML = '<table><thead><tr><th>Empleado</th><th>DNI</th><th>Entrada</th><th>Cargado por</th><th>Acción</th></tr></thead><tbody>' +
+    historial.innerHTML = '<table><thead><tr><th>Empleado</th><th>DNI</th><th>Ingreso</th><th>Egreso</th><th>Cargado por</th></tr></thead><tbody>' +
       filas.map(f => '<tr><td>' + html(f.empleado) + '</td><td>' + html(f.dni) +
-        '</td><td>' + html(formatoFecha(f.entrada)) + '</td><td>' + html(f.admin || "-") +
-        '</td><td>' + (f.salida
-           ? '<span>Egreso realizado</span>'
-           : '<button type="button" class="btn-secundario" data-anular="' + Number(f.id) + '">Anular</button>') +
+        '</td><td>' + html(formatoFecha(f.entrada)) + '</td><td>' +
+        html(formatoFecha(f.salida)) + '</td><td>' + html(f.admin || "-") +
         '</td></tr>').join("") + '</tbody></table>';
 }
 
@@ -153,11 +151,12 @@ function pintarTablaCompleta() {
           '</strong></td><td>'+html(p.dni)+'</td><td>'+html(p.departamento||"-")+
           '</td><td><span class="manual-pill '+clase+'">'+html(estado)+'</span></td><td>'+
           html(formatoFecha(entrada))+'</td><td>'+html(formatoFecha(salida))+'</td><td>'+
-          (p.activo && !entrada ? '<button type="button" data-crear="'+Number(p.id)+'">Registrar ingreso</button>' :
-           p.activo && entrada && !salida
-             ? '<button type="button" data-egresar="'+Number(p.id)+'">Registrar egreso</button>' +
-               (manual ? ' <button class="btn-secundario" type="button" data-anular="'+Number(manual.id)+'">Anular ingreso</button>' : '')
-             : '<span class="manual-sin-accion">'+(!p.activo?"Inactivo":"Jornada completa")+'</span>')+'</td></tr>';
+          '<button type="button" data-crear="'+Number(p.id)+'"'+
+          (p.activo && !entrada ? '' : ' disabled title="Ya tiene ingreso o está inactivo"')+
+          '>Registrar ingreso</button> '+
+          '<button type="button" class="btn-secundario" data-egresar="'+Number(p.id)+'"'+
+          (p.activo && entrada && !salida ? '' : ' disabled title="Requiere un ingreso de hoy sin egreso"')+
+          '>Registrar egreso</button></td></tr>';
     }).join("");
     if (!filas.length) resultados.innerHTML = '<tr><td colspan="8">No se encontraron empleados con esos filtros.</td></tr>';
     const total=personasManual.filter(p=>p.activo).length;
@@ -201,17 +200,16 @@ actualizar?.addEventListener("click", mostrarHistorial);
 
 resultados?.addEventListener("click", async e => {
     const crear = e.target.closest("button[data-crear]");
-    const anular = e.target.closest("button[data-anular]");
     const egresar = e.target.closest("button[data-egresar]");
-    if ((!crear && !anular && !egresar) || !manualDisponible || manualOcupado) return;
-    const boton = crear || anular || egresar;
-    const id = Number(crear ? crear.dataset.crear : egresar ? egresar.dataset.egresar : anular.dataset.anular);
+    if ((!crear && !egresar) || !manualDisponible || manualOcupado) return;
+    const boton = crear || egresar;
+    if (boton.disabled) return;
+    const id = Number(crear ? crear.dataset.crear : egresar.dataset.egresar);
     if (!Number.isSafeInteger(id) || id<1) return;
     const nombre = boton.closest("tr")?.querySelector("strong")?.textContent || "esta persona";
     const pregunta = egresar
       ? "¿Registrar el EGRESO de "+nombre+" con la hora actual del servidor? La acción quedará auditada."
-      : crear ? "¿Registrar el INGRESO de "+nombre+" con la hora del servidor?"
-      : "¿Anular la llegada MANUAL de "+nombre+"? El historial se conservará.";
+      : "¿Registrar el INGRESO de "+nombre+" con la hora del servidor? La acción quedará auditada.";
     if (!confirm(pregunta)) return;
     manualOcupado=true; boton.disabled=true;
     try {
@@ -227,32 +225,16 @@ resultados?.addEventListener("click", async e => {
             }
             data = result.data;
         } else {
-            data = await rpc(crear?"crear":"anular", crear?{empleadoId:id}:{asistenciaId:id});
+            data = await rpc("crear", {empleadoId:id});
         }
         aviso(egresar ? "Egreso registrado y auditado: "+formatoFecha(data.salida)
-            : crear ? "Ingreso registrado: "+formatoFecha(data.entrada)
-            : "Ingreso manual anulado y auditado.");
+            : "Ingreso registrado y auditado: "+formatoFecha(data.entrada));
         await cargarTablaCompleta();
         if(typeof cargarReporte==="function")void cargarReporte();
     } catch(err) { aviso(err.message,true); }
     finally { manualOcupado=false; boton.disabled=false; }
 });
-historial?.addEventListener("click", async e => {
-    const btn = e.target.closest("button[data-anular]");
-    if (!btn || !manualDisponible || manualOcupado) return;
-    const id = Number(btn.dataset.anular);
-    if (!Number.isSafeInteger(id) || id < 1) return;
-    if (!confirm("¿Anular este ingreso MANUAL? No se puede deshacer, pero la auditoría queda guardada.")) return;
-    manualOcupado = true; btn.disabled = true;
-    try {
-        await rpc("anular", {asistenciaId:id});
-        aviso("Ingreso manual anulado. La auditoría se conservó.");
-        await mostrarHistorial();
-        if (input.value.trim().length >= 2) await buscarPersonas();
-        if (typeof cargarReporte === "function") void cargarReporte();
-    } catch (err) { aviso(err.message, true); }
-    finally { manualOcupado = false; btn.disabled = false; }
-});
+
 
 bloquearManual("Verificando permisos del servidor...");
 vista(0);
