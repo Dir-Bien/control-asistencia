@@ -125,9 +125,7 @@ document.addEventListener("DOMContentLoaded",()=>{
     status.textContent=body.diagnostico_ubicacion
      ? "Reporte N.º "+body.id+" guardado. Diagnóstico de GPS (Error "+codigoGPS+"): no se pudo obtener la ubicación."
      : "Reporte N.º "+body.id+" guardado con tu ubicación actual.";
-    if(body.diagnostico_ubicacion && dniForm==="35117728") {
-     status.textContent+="\n\n"+GUIA_GPS_MOTOROLA_35117728;
-    }
+
    form.reset();
    sesionReporte=null;
    actualizarGeo();
