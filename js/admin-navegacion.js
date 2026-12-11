@@ -76,7 +76,7 @@ async function rpc(accion, extra = {}) {
     });
     if (error) {
         console.error("Error de función manual", error);
-        throw new Error("La función de ingresos manuales todavía no está disponible en Supabase.");
+        throw new Error("No se pudo comunicar con el servicio de asistencia manual.");
     }
     if (!data?.ok) throw new Error(data?.error || "Operación manual rechazada.");
     return data;
@@ -88,15 +88,15 @@ window.adminManualActualizarPermisos = async function () {
         bloquearManual("Tu usuario no tiene habilitada la carga manual.");
         return;
     }
-    manualTab.title = "Verificando permiso para registrar ingresos...";
+    manualTab.title = "Verificando permiso para registrar ingresos y egresos...";
     try {
         const data = await rpc("listar");
         manualDisponible = true;
         manualTab.disabled = false;
-        manualTab.title = "Administrar ingresos manuales";
+        manualTab.title = "Administrar ingresos y egresos manuales";
         pintarHistorial(data.datos || []);
         void cargarTablaCompleta();
-        aviso("Acceso autorizado. Las entradas se registran con la hora del servidor.");
+        aviso("Acceso autorizado. Los movimientos manuales se registran con la hora del servidor.");
     } catch (e) {
         bloquearManual(e.message);
     }
@@ -136,6 +136,7 @@ function pintarTablaCompleta() {
         if (q && ![p.dni,p.apellido,p.nombre,p.departamento].some(v => String(v||"").toLocaleLowerCase("es-AR").includes(q))) return false;
         if (filtro === "sin-ingreso" && (entrada || !p.activo)) return false;
         if (filtro === "registrado" && !entrada) return false;
+        if (filtro === "sin-egreso" && (!entrada || ultimo?.salida || manual?.salida)) return false;
         if (filtro === "manual" && origen !== "MANUAL") return false;
         return true;
     });
@@ -143,19 +144,22 @@ function pintarTablaCompleta() {
         const ultimo = ingresosHoy.get(String(p.dni));
         const manual = manualesHoy.get(String(p.dni));
         const entrada = ultimo?.entrada || manual?.entrada;
+        const salida = ultimo?.salida || manual?.salida || null;
         const estado = !p.activo ? "INACTIVO" : !entrada ? "SIN INGRESO" :
-            manual ? (manual.salida ? "COMPLETO · MANUAL" : "INGRESO MANUAL") :
-            ultimo?.estado || "REGISTRADO";
+            salida ? "COMPLETO" : manual ? "INGRESO MANUAL · SIN EGRESO" :
+            "SIN EGRESO";
         const clase = !p.activo || !entrada ? "faltante" : "registrado";
         return '<tr><td>'+html(p.grado||"-")+'</td><td><strong>'+html(p.apellido)+', '+html(p.nombre)+
           '</strong></td><td>'+html(p.dni)+'</td><td>'+html(p.departamento||"-")+
           '</td><td><span class="manual-pill '+clase+'">'+html(estado)+'</span></td><td>'+
-          html(formatoFecha(entrada))+'</td><td>'+
-          (p.activo && !entrada ? '<button type="button" data-crear="'+Number(p.id)+'">Registrar ahora</button>' :
-           manual && !manual.salida ? '<button class="btn-secundario" type="button" data-anular="'+Number(manual.id)+'">Anular manual</button>' :
-           '<span class="manual-sin-accion">'+(!p.activo?"Inactivo":"Ya registrado")+'</span>')+'</td></tr>';
+          html(formatoFecha(entrada))+'</td><td>'+html(formatoFecha(salida))+'</td><td>'+
+          (p.activo && !entrada ? '<button type="button" data-crear="'+Number(p.id)+'">Registrar ingreso</button>' :
+           p.activo && entrada && !salida
+             ? '<button type="button" data-egresar="'+Number(p.id)+'">Registrar egreso</button>' +
+               (manual ? ' <button class="btn-secundario" type="button" data-anular="'+Number(manual.id)+'">Anular ingreso</button>' : '')
+             : '<span class="manual-sin-accion">'+(!p.activo?"Inactivo":"Jornada completa")+'</span>')+'</td></tr>';
     }).join("");
-    if (!filas.length) resultados.innerHTML = '<tr><td colspan="7">No se encontraron empleados con esos filtros.</td></tr>';
+    if (!filas.length) resultados.innerHTML = '<tr><td colspan="8">No se encontraron empleados con esos filtros.</td></tr>';
     const total=personasManual.filter(p=>p.activo).length;
     const registrados=personasManual.filter(p=>p.activo && (ingresosHoy.get(String(p.dni))?.entrada || manualesHoy.has(String(p.dni)))).length;
     const suma=document.getElementById("manualResumen");
@@ -198,18 +202,36 @@ actualizar?.addEventListener("click", mostrarHistorial);
 resultados?.addEventListener("click", async e => {
     const crear = e.target.closest("button[data-crear]");
     const anular = e.target.closest("button[data-anular]");
-    if ((!crear && !anular) || !manualDisponible || manualOcupado) return;
-    const boton = crear || anular;
-    const id = Number(crear ? crear.dataset.crear : anular.dataset.anular);
+    const egresar = e.target.closest("button[data-egresar]");
+    if ((!crear && !anular && !egresar) || !manualDisponible || manualOcupado) return;
+    const boton = crear || anular || egresar;
+    const id = Number(crear ? crear.dataset.crear : egresar ? egresar.dataset.egresar : anular.dataset.anular);
     if (!Number.isSafeInteger(id) || id<1) return;
     const nombre = boton.closest("tr")?.querySelector("strong")?.textContent || "esta persona";
-    const pregunta = crear ? "¿Registrar ahora a "+nombre+" con la hora del servidor?" :
-      "¿Anular la llegada MANUAL de "+nombre+"? El historial se conservará.";
+    const pregunta = egresar
+      ? "¿Registrar el EGRESO de "+nombre+" con la hora actual del servidor? La acción quedará auditada."
+      : crear ? "¿Registrar el INGRESO de "+nombre+" con la hora del servidor?"
+      : "¿Anular la llegada MANUAL de "+nombre+"? El historial se conservará.";
     if (!confirm(pregunta)) return;
     manualOcupado=true; boton.disabled=true;
     try {
-        const data = await rpc(crear?"crear":"anular", crear?{empleadoId:id}:{asistenciaId:id});
-        aviso(crear?"Ingreso registrado: "+formatoFecha(data.entrada):"Ingreso manual anulado y auditado.");
+        let data;
+        if (egresar) {
+            const result = await sb.rpc("admin_registrar_egreso_manual",{
+                p_token:obtenerAdminToken(),
+                p_device_id:obtenerDeviceId(),
+                p_empleado_id:id
+            });
+            if (result.error || !result.data?.ok) {
+                throw new Error(result.data?.error || "No se pudo registrar el egreso.");
+            }
+            data = result.data;
+        } else {
+            data = await rpc(crear?"crear":"anular", crear?{empleadoId:id}:{asistenciaId:id});
+        }
+        aviso(egresar ? "Egreso registrado y auditado: "+formatoFecha(data.salida)
+            : crear ? "Ingreso registrado: "+formatoFecha(data.entrada)
+            : "Ingreso manual anulado y auditado.");
         await cargarTablaCompleta();
         if(typeof cargarReporte==="function")void cargarReporte();
     } catch(err) { aviso(err.message,true); }
