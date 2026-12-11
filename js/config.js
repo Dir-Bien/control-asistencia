@@ -379,20 +379,6 @@ function formatearErrorControl(texto) {
     return "Error " + codigoErrorControl(mensaje) + ": " + mensaje;
 }
 
-const GUIA_GPS_MOTOROLA_35117728 =
-    "Motorola: 1) Abrí Ajustes > Ubicación > Servicios de ubicación > Precisión de la ubicación de Google y activá 'Mejorar la precisión de la ubicación'. " +
-    "2) Abrí Ajustes > Aplicaciones > Chrome > Permisos > Ubicación; elegí 'Permitir mientras se usa' y activá 'Usar ubicación precisa'. " +
-    "3) Abrí Ajustes > Batería > Ahorro de batería y desactivalo. Volvé a intentar. " +
-    "(Los nombres de menús pueden variar según la versión de Android.)";
-
-function esFalloGPSControl(texto) {
-    return [5,6,7,8,9,10].includes(codigoErrorControl(texto));
-}
-
 function mensajeErrorControl(texto, dni) {
-    const mensaje = String(texto?.message || texto || "Error desconocido.");
-    const orientado = String(dni || "").replace(/\D/g, "") === "35117728" && esFalloGPSControl(mensaje)
-        ? mensaje + "\n\n" + GUIA_GPS_MOTOROLA_35117728
-        : mensaje;
-    return formatearErrorControl(orientado);
+    return formatearErrorControl(texto);
 }
