@@ -36,19 +36,9 @@ identifica la categoría de asistencia técnica; el mensaje posterior conserva e
 | 29 | No se autorizó el envío de ubicación o diagnóstico en un reporte |
 | 99 | Error inesperado o mensaje aún no clasificado |
 
-## Caso del DNI 35117728
+## GPS: reglas iguales para todo el personal
 
-Al encontrar un error de localización (códigos 5 a 10), la aplicación muestra
-además indicaciones concretas para Motorola/Android:
-
-1. **Ajustes → Ubicación → Servicios de ubicación → Precisión de la ubicación
-   de Google → Mejorar la precisión de la ubicación** (activar).
-2. **Ajustes → Aplicaciones → Chrome → Permisos → Ubicación → Permitir mientras
-   se usa → Usar ubicación precisa** (activar).
-3. **Ajustes → Batería → Ahorro de batería** (desactivar).
-
-Los nombres pueden variar por versión de Android. Se repite el consejo en cada
-fallo de ubicación de ese DNI, incluso si sale de la aplicación y vuelve a entrar.
+Desde diciembre de 2026 no hay excepciones personales de precisión para el DNI 35117728. Todos tienen una precisión máxima de 200 metros y las mismas zonas de presencia: sede principal de 100 metros y sede alternativa de 50 metros. Los errores de GPS se muestran con su código y explicación original para cualquier usuario.
 
 ## Alcance y seguridad
 
